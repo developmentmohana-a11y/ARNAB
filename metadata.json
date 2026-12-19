@@ -1,0 +1,11 @@
+{
+  "name": "Remix ARNAB Project Monitoring Portal",
+  "description": "Government infrastructure monitoring portal for capturing geo-tagged field progress photos, uploading running account (RA) bills, tracking SDRF/NDRF fund utilization, and managing update requests.",
+  "requestFramePermissions": [
+    "camera",
+    "geolocation"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

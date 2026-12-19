@@ -1,0 +1,301 @@
+{
+  "entities": {
+    "AdminEntry": {
+      "title": "AdminEntry",
+      "description": "Allowlist entry granting administrator privileges to a Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "name": { "type": "string", "maxLength": 120 },
+        "district": { "type": "string", "maxLength": 80 },
+        "block": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "name", "district", "block", "createdAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile linked to Firebase Auth UID with role and jurisdiction.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "name": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["admin", "engineer"] },
+        "designation": { "type": "string", "maxLength": 80 },
+        "district": { "type": "string", "maxLength": 80 },
+        "block": { "type": "string", "maxLength": 80 },
+        "allottedGPs": { "type": "string", "maxLength": 500 },
+        "mobile": { "type": "string", "maxLength": 20 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "name", "role", "designation", "district", "block", "allottedGPs", "mobile", "createdAt", "updatedAt"]
+    },
+    "Employee": {
+      "title": "Employee",
+      "description": "AE / JE profile record managed by Admin for Gram Panchayat allotments and project assignments.",
+      "type": "object",
+      "properties": {
+        "slNo": { "type": "number" },
+        "district": { "type": "string", "maxLength": 80 },
+        "block": { "type": "string", "maxLength": 80 },
+        "title": { "type": "string", "maxLength": 20 },
+        "name": { "type": "string", "maxLength": 120 },
+        "designation": { "type": "string", "maxLength": 80 },
+        "allottedGPs": { "type": "string", "maxLength": 600 },
+        "gender": { "type": "string", "enum": ["Male", "Female", "Other", ""] },
+        "email": { "type": "string", "maxLength": 160 },
+        "mobile": { "type": "string", "maxLength": 20 },
+        "userId": { "type": "string", "maxLength": 64 },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["slNo", "district", "block", "title", "name", "designation", "allottedGPs", "gender", "email", "mobile", "userId", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Project": {
+      "title": "Project",
+      "description": "Government infrastructure monitoring record (SDRF/NDRF) with photo references, expenditure totals, and soft-delete state.",
+      "type": "object",
+      "properties": {
+        "slNo": { "type": "string", "maxLength": 32 },
+        "district": { "type": "string", "maxLength": 80 },
+        "block": { "type": "string", "maxLength": 80 },
+        "gp": { "type": "string", "maxLength": 120 },
+        "caseRecord": { "type": "string", "maxLength": 100 },
+        "name": { "type": "string", "maxLength": 240 },
+        "noDamaged": { "type": "string", "maxLength": 40 },
+        "sanctionedRaw": { "type": "string", "maxLength": 40 },
+        "sanctionedRs": { "type": "number" },
+        "type": { "type": "string", "maxLength": 120 },
+        "roadLen": { "type": "string", "maxLength": 40 },
+        "noBreaches": { "type": "string", "maxLength": 40 },
+        "breachLen": { "type": "string", "maxLength": 40 },
+        "totalLen": { "type": "string", "maxLength": 40 },
+        "aeJeName": { "type": "string", "maxLength": 120 },
+        "assignedEmail": { "type": "string", "maxLength": 160 },
+        "status": {
+          "type": "string",
+          "enum": ["Completed", "Ongoing", "Not Started", "Proposed for Diversion", "Duplicate", "Invalid"]
+        },
+        "scheme": { "type": "string", "maxLength": 160 },
+        "headOfAccount": { "type": "string", "maxLength": 200 },
+        "beforePhotoId": { "type": "string", "maxLength": 128 },
+        "beforePhotoMeta": { "type": "string", "maxLength": 200 },
+        "duringPhotoId": { "type": "string", "maxLength": 128 },
+        "duringPhotoMeta": { "type": "string", "maxLength": 200 },
+        "afterPhotoId": { "type": "string", "maxLength": 128 },
+        "afterPhotoMeta": { "type": "string", "maxLength": 200 },
+        "totalExpRs": { "type": "number" },
+        "billCount": { "type": "number" },
+        "remark": { "type": "string", "maxLength": 500 },
+        "isTrash": { "type": "boolean" },
+        "trashReason": { "type": "string", "maxLength": 300 },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "slNo", "district", "block", "gp", "caseRecord", "name", "noDamaged",
+        "sanctionedRaw", "sanctionedRs", "type", "roadLen", "noBreaches",
+        "breachLen", "totalLen", "aeJeName", "assignedEmail", "status",
+        "scheme", "headOfAccount", "beforePhotoId", "beforePhotoMeta",
+        "duringPhotoId", "duringPhotoMeta", "afterPhotoId", "afterPhotoMeta",
+        "totalExpRs", "billCount", "remark", "isTrash", "trashReason",
+        "createdBy", "createdAt", "updatedAt"
+      ]
+    },
+    "ProjectHistory": {
+      "title": "ProjectHistory",
+      "description": "Append-only audit trail entry for a project.",
+      "type": "object",
+      "properties": {
+        "action": { "type": "string", "maxLength": 400 },
+        "actorName": { "type": "string", "maxLength": 120 },
+        "actorUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayTime": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["action", "actorName", "actorUid", "displayTime", "createdAt"]
+    },
+    "ExpenditureLog": {
+      "title": "ExpenditureLog",
+      "description": "Running Account (RA) expenditure ledger record linked to a bill photo.",
+      "type": "object",
+      "properties": {
+        "logId": { "type": "string", "maxLength": 64 },
+        "projectId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "slNo": { "type": "string", "maxLength": 32 },
+        "caseRecord": { "type": "string", "maxLength": 100 },
+        "projectName": { "type": "string", "maxLength": 240 },
+        "phaseNo": { "type": "string", "maxLength": 32 },
+        "sanctionedRs": { "type": "number" },
+        "prevExpRs": { "type": "number" },
+        "currentExpRs": { "type": "number" },
+        "cumExpRs": { "type": "number" },
+        "balanceRs": { "type": "number" },
+        "billMediaId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "billFileName": { "type": "string", "maxLength": 160 },
+        "uploadedBy": { "type": "string", "maxLength": 120 },
+        "uploadedByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "assignedEmail": { "type": "string", "maxLength": 160 },
+        "displayTime": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "logId", "projectId", "slNo", "caseRecord", "projectName", "phaseNo",
+        "sanctionedRs", "prevExpRs", "currentExpRs", "cumExpRs", "balanceRs",
+        "billMediaId", "billFileName", "uploadedBy", "uploadedByUid",
+        "assignedEmail", "displayTime", "createdAt"
+      ]
+    },
+    "MediaAsset": {
+      "title": "MediaAsset",
+      "description": "Compressed JPEG progress photo or RA bill image stored individually to keep project documents small.",
+      "type": "object",
+      "properties": {
+        "projectId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "kind": { "type": "string", "enum": ["before", "during", "after", "ra_bill"] },
+        "fileName": { "type": "string", "maxLength": 160 },
+        "mimeType": { "type": "string", "maxLength": 40 },
+        "dataUrl": { "type": "string", "maxLength": 900000 },
+        "origSizeKB": { "type": "number" },
+        "compSizeKB": { "type": "number" },
+        "geoLabel": { "type": "string", "maxLength": 120 },
+        "watermarked": { "type": "boolean" },
+        "uploadedBy": { "type": "string", "maxLength": 120 },
+        "uploadedByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "assignedEmail": { "type": "string", "maxLength": 160 },
+        "displayTime": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "projectId", "kind", "fileName", "mimeType", "dataUrl", "origSizeKB",
+        "compSizeKB", "geoLabel", "watermarked", "uploadedBy", "uploadedByUid",
+        "assignedEmail", "displayTime", "createdAt"
+      ]
+    },
+    "UpdateRequest": {
+      "title": "UpdateRequest",
+      "description": "Tokenized field correction request submitted by an AE/JE for admin approval.",
+      "type": "object",
+      "properties": {
+        "tokenId": { "type": "string", "maxLength": 40 },
+        "projectId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "slNo": { "type": "string", "maxLength": 32 },
+        "caseRecord": { "type": "string", "maxLength": 100 },
+        "projectName": { "type": "string", "maxLength": 240 },
+        "requestedBy": { "type": "string", "maxLength": 120 },
+        "requestedByEmail": { "type": "string", "maxLength": 160 },
+        "requestedByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fieldKey": { "type": "string", "maxLength": 40 },
+        "fieldName": { "type": "string", "maxLength": 120 },
+        "oldValue": { "type": "string", "maxLength": 500 },
+        "newValue": { "type": "string", "maxLength": 500 },
+        "reason": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["Pending", "Approved", "Rejected"] },
+        "adminRemark": { "type": "string", "maxLength": 300 },
+        "reviewedBy": { "type": "string", "maxLength": 120 },
+        "displayTime": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "tokenId", "projectId", "slNo", "caseRecord", "projectName",
+        "requestedBy", "requestedByEmail", "requestedByUid", "fieldKey",
+        "fieldName", "oldValue", "newValue", "reason", "status", "adminRemark",
+        "reviewedBy", "displayTime", "createdAt", "updatedAt"
+      ]
+    },
+    "Scheme": {
+      "title": "Scheme",
+      "description": "Reference directory of funding schemes and bank head-of-accounts.",
+      "type": "object",
+      "properties": {
+        "slNo": { "type": "string", "maxLength": 20 },
+        "name": { "type": "string", "maxLength": 160 },
+        "accountNo": { "type": "string", "maxLength": 60 },
+        "bank": { "type": "string", "maxLength": 120 },
+        "ifsc": { "type": "string", "maxLength": 20 },
+        "scope": { "type": "string", "enum": ["public"] },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["slNo", "name", "accountNo", "bank", "ifsc", "scope", "createdBy", "createdAt"]
+    },
+    "Address": {
+      "title": "Address",
+      "description": "Reference directory of District, Block, Gram Panchayat, and Village names.",
+      "type": "object",
+      "properties": {
+        "district": { "type": "string", "maxLength": 80 },
+        "block": { "type": "string", "maxLength": 80 },
+        "gp": { "type": "string", "maxLength": 120 },
+        "village": { "type": "string", "maxLength": 120 },
+        "scope": { "type": "string", "enum": ["public"] },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["district", "block", "gp", "village", "scope", "createdBy", "createdAt"]
+    },
+    "MetaState": {
+      "title": "MetaState",
+      "description": "Internal setup sentinel documents (e.g., seed_status).",
+      "type": "object",
+      "properties": {
+        "seeded": { "type": "boolean" },
+        "updatedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["seeded", "updatedBy", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminEntry" },
+      "description": "Admin role allowlist keyed by Firebase Auth UID."
+    },
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile and role metadata keyed by Firebase Auth UID."
+    },
+    "/employees/{empId}": {
+      "schema": { "$ref": "#/entities/Employee" },
+      "description": "AE/JE directory and GP allotment records."
+    },
+    "/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/Project" },
+      "description": "Infrastructure project database including soft-deleted trash records."
+    },
+    "/projects/{projectId}/history/{historyId}": {
+      "schema": { "$ref": "#/entities/ProjectHistory" },
+      "description": "Immutable audit timeline entries per project."
+    },
+    "/expenditureLogs/{logId}": {
+      "schema": { "$ref": "#/entities/ExpenditureLog" },
+      "description": "Running account (RA) expenditure ledger records."
+    },
+    "/media/{mediaId}": {
+      "schema": { "$ref": "#/entities/MediaAsset" },
+      "description": "Compressed progress photo and RA bill image payloads."
+    },
+    "/updateRequests/{reqId}": {
+      "schema": { "$ref": "#/entities/UpdateRequest" },
+      "description": "Field correction request tokens pending admin review."
+    },
+    "/schemes/{schemeId}": {
+      "schema": { "$ref": "#/entities/Scheme" },
+      "description": "Schemes and head-of-account bank reference records."
+    },
+    "/addresses/{addrId}": {
+      "schema": { "$ref": "#/entities/Address" },
+      "description": "District, Block, Gram Panchayat, and Village directory."
+    },
+    "/meta/{metaId}": {
+      "schema": { "$ref": "#/entities/MetaState" },
+      "description": "Portal initialization flags such as one-time seed completion."
+    }
+  }
+}

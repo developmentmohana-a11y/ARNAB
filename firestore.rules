@@ -1,0 +1,503 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ==================== HELPER PRIMITIVES ====================
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        request.auth.token.email == 'developmentmohana@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isStr(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isNonEmptyStr(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    function isIdStr(val) {
+      return val is string && val.size() >= 1 && val.size() <= 128 && val.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOptionalIdStr(val) {
+      return val is string && val.size() <= 128 && (val == '' || val.matches('^[a-zA-Z0-9_\\-]+$'));
+    }
+
+    function isNonNegNum(val) {
+      return (val is int || val is float) && val >= 0;
+    }
+
+    // ==================== VALIDATION BLUEPRINTS ====================
+    function isValidAdmin(data) {
+      return data.keys().hasAll(['uid', 'email', 'name', 'district', 'block', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'name', 'district', 'block', 'createdAt']) &&
+        isIdStr(data.uid) &&
+        isNonEmptyStr(data.email, 160) &&
+        isNonEmptyStr(data.name, 120) &&
+        isStr(data.district, 80) &&
+        isStr(data.block, 80) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'email', 'name', 'role', 'designation', 'district', 'block', 'allottedGPs', 'mobile', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'name', 'role', 'designation', 'district', 'block', 'allottedGPs', 'mobile', 'createdAt', 'updatedAt']) &&
+        isIdStr(data.uid) &&
+        isNonEmptyStr(data.email, 160) &&
+        isNonEmptyStr(data.name, 120) &&
+        (data.role == 'admin' || data.role == 'engineer') &&
+        isStr(data.designation, 80) &&
+        isStr(data.district, 80) &&
+        isStr(data.block, 80) &&
+        isStr(data.allottedGPs, 500) &&
+        isStr(data.mobile, 20) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidEmployee(data) {
+      return data.keys().hasAll(['slNo', 'district', 'block', 'title', 'name', 'designation', 'allottedGPs', 'gender', 'email', 'mobile', 'userId', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['slNo', 'district', 'block', 'title', 'name', 'designation', 'allottedGPs', 'gender', 'email', 'mobile', 'userId', 'createdBy', 'createdAt', 'updatedAt']) &&
+        isNonNegNum(data.slNo) &&
+        isStr(data.district, 80) &&
+        isStr(data.block, 80) &&
+        isStr(data.title, 20) &&
+        isNonEmptyStr(data.name, 120) &&
+        isStr(data.designation, 80) &&
+        isStr(data.allottedGPs, 600) &&
+        (data.gender in ['Male', 'Female', 'Other', '']) &&
+        isStr(data.email, 160) &&
+        isStr(data.mobile, 20) &&
+        isStr(data.userId, 64) &&
+        isIdStr(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidProject(data) {
+      return data.keys().hasAll([
+          'slNo', 'district', 'block', 'gp', 'caseRecord', 'name', 'noDamaged',
+          'sanctionedRaw', 'sanctionedRs', 'type', 'roadLen', 'noBreaches',
+          'breachLen', 'totalLen', 'aeJeName', 'assignedEmail', 'status',
+          'scheme', 'headOfAccount', 'beforePhotoId', 'beforePhotoMeta',
+          'duringPhotoId', 'duringPhotoMeta', 'afterPhotoId', 'afterPhotoMeta',
+          'totalExpRs', 'billCount', 'remark', 'isTrash', 'trashReason',
+          'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'slNo', 'district', 'block', 'gp', 'caseRecord', 'name', 'noDamaged',
+          'sanctionedRaw', 'sanctionedRs', 'type', 'roadLen', 'noBreaches',
+          'breachLen', 'totalLen', 'aeJeName', 'assignedEmail', 'status',
+          'scheme', 'headOfAccount', 'beforePhotoId', 'beforePhotoMeta',
+          'duringPhotoId', 'duringPhotoMeta', 'afterPhotoId', 'afterPhotoMeta',
+          'totalExpRs', 'billCount', 'remark', 'isTrash', 'trashReason',
+          'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        isNonEmptyStr(data.slNo, 32) &&
+        isStr(data.district, 80) &&
+        isStr(data.block, 80) &&
+        isStr(data.gp, 120) &&
+        isStr(data.caseRecord, 100) &&
+        isNonEmptyStr(data.name, 240) &&
+        isStr(data.noDamaged, 40) &&
+        isStr(data.sanctionedRaw, 40) &&
+        isNonNegNum(data.sanctionedRs) &&
+        isStr(data.type, 120) &&
+        isStr(data.roadLen, 40) &&
+        isStr(data.noBreaches, 40) &&
+        isStr(data.breachLen, 40) &&
+        isStr(data.totalLen, 40) &&
+        isStr(data.aeJeName, 120) &&
+        isStr(data.assignedEmail, 160) &&
+        (data.status in ['Completed', 'Ongoing', 'Not Started', 'Proposed for Diversion', 'Duplicate', 'Invalid']) &&
+        isStr(data.scheme, 160) &&
+        isStr(data.headOfAccount, 200) &&
+        isOptionalIdStr(data.beforePhotoId) &&
+        isStr(data.beforePhotoMeta, 200) &&
+        isOptionalIdStr(data.duringPhotoId) &&
+        isStr(data.duringPhotoMeta, 200) &&
+        isOptionalIdStr(data.afterPhotoId) &&
+        isStr(data.afterPhotoMeta, 200) &&
+        isNonNegNum(data.totalExpRs) &&
+        isNonNegNum(data.billCount) &&
+        isStr(data.remark, 500) &&
+        data.isTrash is bool &&
+        isStr(data.trashReason, 300) &&
+        isIdStr(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidHistory(data) {
+      return data.keys().hasAll(['action', 'actorName', 'actorUid', 'displayTime', 'createdAt']) &&
+        data.keys().hasOnly(['action', 'actorName', 'actorUid', 'displayTime', 'createdAt']) &&
+        isNonEmptyStr(data.action, 400) &&
+        isNonEmptyStr(data.actorName, 120) &&
+        isIdStr(data.actorUid) &&
+        isNonEmptyStr(data.displayTime, 40) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidExpenditureLog(data) {
+      return data.keys().hasAll([
+          'logId', 'projectId', 'slNo', 'caseRecord', 'projectName', 'phaseNo',
+          'sanctionedRs', 'prevExpRs', 'currentExpRs', 'cumExpRs', 'balanceRs',
+          'billMediaId', 'billFileName', 'uploadedBy', 'uploadedByUid',
+          'assignedEmail', 'displayTime', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'logId', 'projectId', 'slNo', 'caseRecord', 'projectName', 'phaseNo',
+          'sanctionedRs', 'prevExpRs', 'currentExpRs', 'cumExpRs', 'balanceRs',
+          'billMediaId', 'billFileName', 'uploadedBy', 'uploadedByUid',
+          'assignedEmail', 'displayTime', 'createdAt'
+        ]) &&
+        isNonEmptyStr(data.logId, 64) &&
+        isIdStr(data.projectId) &&
+        isStr(data.slNo, 32) &&
+        isStr(data.caseRecord, 100) &&
+        isNonEmptyStr(data.projectName, 240) &&
+        isNonEmptyStr(data.phaseNo, 32) &&
+        isNonNegNum(data.sanctionedRs) &&
+        isNonNegNum(data.prevExpRs) &&
+        isNonNegNum(data.currentExpRs) &&
+        isNonNegNum(data.cumExpRs) &&
+        (data.balanceRs is int || data.balanceRs is float) &&
+        isIdStr(data.billMediaId) &&
+        isNonEmptyStr(data.billFileName, 160) &&
+        isNonEmptyStr(data.uploadedBy, 120) &&
+        isIdStr(data.uploadedByUid) &&
+        isStr(data.assignedEmail, 160) &&
+        isNonEmptyStr(data.displayTime, 40) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidMedia(data) {
+      return data.keys().hasAll([
+          'projectId', 'kind', 'fileName', 'mimeType', 'dataUrl', 'origSizeKB',
+          'compSizeKB', 'geoLabel', 'watermarked', 'uploadedBy', 'uploadedByUid',
+          'assignedEmail', 'displayTime', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'projectId', 'kind', 'fileName', 'mimeType', 'dataUrl', 'origSizeKB',
+          'compSizeKB', 'geoLabel', 'watermarked', 'uploadedBy', 'uploadedByUid',
+          'assignedEmail', 'displayTime', 'createdAt'
+        ]) &&
+        isIdStr(data.projectId) &&
+        (data.kind in ['before', 'during', 'after', 'ra_bill']) &&
+        isNonEmptyStr(data.fileName, 160) &&
+        isNonEmptyStr(data.mimeType, 40) &&
+        data.dataUrl is string && data.dataUrl.size() >= 10 && data.dataUrl.size() <= 900000 &&
+        isNonNegNum(data.origSizeKB) &&
+        isNonNegNum(data.compSizeKB) &&
+        isStr(data.geoLabel, 120) &&
+        data.watermarked is bool &&
+        isNonEmptyStr(data.uploadedBy, 120) &&
+        isIdStr(data.uploadedByUid) &&
+        isStr(data.assignedEmail, 160) &&
+        isNonEmptyStr(data.displayTime, 40) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidUpdateRequest(data) {
+      return data.keys().hasAll([
+          'tokenId', 'projectId', 'slNo', 'caseRecord', 'projectName',
+          'requestedBy', 'requestedByEmail', 'requestedByUid', 'fieldKey',
+          'fieldName', 'oldValue', 'newValue', 'reason', 'status', 'adminRemark',
+          'reviewedBy', 'displayTime', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'tokenId', 'projectId', 'slNo', 'caseRecord', 'projectName',
+          'requestedBy', 'requestedByEmail', 'requestedByUid', 'fieldKey',
+          'fieldName', 'oldValue', 'newValue', 'reason', 'status', 'adminRemark',
+          'reviewedBy', 'displayTime', 'createdAt', 'updatedAt'
+        ]) &&
+        isNonEmptyStr(data.tokenId, 40) &&
+        isIdStr(data.projectId) &&
+        isStr(data.slNo, 32) &&
+        isStr(data.caseRecord, 100) &&
+        isNonEmptyStr(data.projectName, 240) &&
+        isNonEmptyStr(data.requestedBy, 120) &&
+        isStr(data.requestedByEmail, 160) &&
+        isIdStr(data.requestedByUid) &&
+        isNonEmptyStr(data.fieldKey, 40) &&
+        isNonEmptyStr(data.fieldName, 120) &&
+        isStr(data.oldValue, 500) &&
+        isNonEmptyStr(data.newValue, 500) &&
+        isNonEmptyStr(data.reason, 500) &&
+        (data.status in ['Pending', 'Approved', 'Rejected']) &&
+        isStr(data.adminRemark, 300) &&
+        isStr(data.reviewedBy, 120) &&
+        isNonEmptyStr(data.displayTime, 40) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidScheme(data) {
+      return data.keys().hasAll(['slNo', 'name', 'accountNo', 'bank', 'ifsc', 'scope', 'createdBy', 'createdAt']) &&
+        data.keys().hasOnly(['slNo', 'name', 'accountNo', 'bank', 'ifsc', 'scope', 'createdBy', 'createdAt']) &&
+        isStr(data.slNo, 20) &&
+        isNonEmptyStr(data.name, 160) &&
+        isStr(data.accountNo, 60) &&
+        isStr(data.bank, 120) &&
+        isStr(data.ifsc, 20) &&
+        data.scope == 'public' &&
+        isIdStr(data.createdBy) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidAddress(data) {
+      return data.keys().hasAll(['district', 'block', 'gp', 'village', 'scope', 'createdBy', 'createdAt']) &&
+        data.keys().hasOnly(['district', 'block', 'gp', 'village', 'scope', 'createdBy', 'createdAt']) &&
+        isNonEmptyStr(data.district, 80) &&
+        isNonEmptyStr(data.block, 80) &&
+        isNonEmptyStr(data.gp, 120) &&
+        isStr(data.village, 120) &&
+        data.scope == 'public' &&
+        isIdStr(data.createdBy) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidMeta(data) {
+      return data.keys().hasAll(['seeded', 'updatedBy', 'updatedAt']) &&
+        data.keys().hasOnly(['seeded', 'updatedBy', 'updatedAt']) &&
+        data.seeded is bool &&
+        isIdStr(data.updatedBy) &&
+        data.updatedAt is timestamp;
+    }
+
+    // ==================== COLLECTION RULES ====================
+
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && isSignedIn() && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(uid) && isAdmin() && isValidAdmin(incoming()) && incoming().createdAt == request.time;
+      allow update: if isValidId(uid) && isAdmin() && isValidAdmin(incoming()) && incoming().uid == existing().uid && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(uid) && isAdmin();
+    }
+
+    match /users/{uid} {
+      allow get: if isValidId(uid) && isSignedIn() && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(uid) && isSignedIn() && isValidUser(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        request.auth.uid == uid &&
+        incoming().email == request.auth.token.email &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (incoming().role == 'engineer' || isAdmin());
+      allow update: if isValidId(uid) && isSignedIn() && isValidUser(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().email == existing().email &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() || (
+            request.auth.uid == uid &&
+            incoming().role == existing().role &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'mobile', 'designation', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(uid) && isAdmin();
+    }
+
+    match /employees/{empId} {
+      allow get: if isValidId(empId) && isSignedIn() && (isAdmin() || existing().email == request.auth.token.email);
+      allow list: if isSignedIn() && (isAdmin() || resource.data.email == request.auth.token.email);
+      allow create: if isValidId(empId) && isAdmin() && isValidEmployee(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(empId) && isAdmin() && isValidEmployee(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isValidId(empId) && isAdmin();
+    }
+
+    match /projects/{projectId} {
+      allow get: if isValidId(projectId) && isSignedIn() && (
+        isAdmin() || existing().assignedEmail == request.auth.token.email
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() || resource.data.assignedEmail == request.auth.token.email
+      );
+      allow create: if isValidId(projectId) && isAdmin() && isValidProject(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(projectId) && isSignedIn() && isValidProject(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          // Engineer action: upload progress photo slot
+          (
+            existing().isTrash == false &&
+            existing().assignedEmail == request.auth.token.email &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['beforePhotoId', 'beforePhotoMeta', 'updatedAt'])
+          ) ||
+          (
+            existing().isTrash == false &&
+            existing().assignedEmail == request.auth.token.email &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['duringPhotoId', 'duringPhotoMeta', 'updatedAt'])
+          ) ||
+          (
+            existing().isTrash == false &&
+            existing().assignedEmail == request.auth.token.email &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['afterPhotoId', 'afterPhotoMeta', 'updatedAt'])
+          ) ||
+          // Engineer action: record running account bill total
+          (
+            existing().isTrash == false &&
+            existing().assignedEmail == request.auth.token.email &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['totalExpRs', 'billCount', 'updatedAt']) &&
+            incoming().totalExpRs >= existing().totalExpRs &&
+            incoming().billCount == existing().billCount + 1
+          )
+        );
+      allow delete: if isValidId(projectId) && isAdmin();
+
+      match /history/{historyId} {
+        allow get: if isValidId(projectId) && isValidId(historyId) && isSignedIn() && (
+          isAdmin() ||
+          get(/databases/$(database)/documents/projects/$(projectId)).data.assignedEmail == request.auth.token.email
+        );
+        allow list: if isValidId(projectId) && isSignedIn() && (
+          isAdmin() ||
+          get(/databases/$(database)/documents/projects/$(projectId)).data.assignedEmail == request.auth.token.email
+        );
+        allow create: if isValidId(projectId) && isValidId(historyId) && isSignedIn() &&
+          isValidHistory(incoming()) &&
+          incoming().actorUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          exists(/databases/$(database)/documents/projects/$(projectId)) && (
+            isAdmin() ||
+            get(/databases/$(database)/documents/projects/$(projectId)).data.assignedEmail == request.auth.token.email
+          );
+        allow update, delete: if false;
+      }
+    }
+
+    match /expenditureLogs/{logId} {
+      allow get: if isValidId(logId) && isSignedIn() && (
+        isAdmin() || existing().uploadedByUid == request.auth.uid || existing().assignedEmail == request.auth.token.email
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() || resource.data.assignedEmail == request.auth.token.email || resource.data.uploadedByUid == request.auth.uid
+      );
+      allow create: if isValidId(logId) && isSignedIn() && isValidExpenditureLog(incoming()) &&
+        incoming().uploadedByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        exists(/databases/$(database)/documents/projects/$(incoming().projectId)) && (
+          isAdmin() ||
+          get(/databases/$(database)/documents/projects/$(incoming().projectId)).data.assignedEmail == request.auth.token.email
+        );
+      allow update, delete: if isValidId(logId) && isAdmin();
+    }
+
+    match /media/{mediaId} {
+      allow get: if isValidId(mediaId) && isSignedIn() && (
+        isAdmin() || existing().uploadedByUid == request.auth.uid || existing().assignedEmail == request.auth.token.email
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() || resource.data.assignedEmail == request.auth.token.email || resource.data.uploadedByUid == request.auth.uid
+      );
+      allow create: if isValidId(mediaId) && isSignedIn() && isValidMedia(incoming()) &&
+        incoming().uploadedByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        exists(/databases/$(database)/documents/projects/$(incoming().projectId)) && (
+          isAdmin() ||
+          get(/databases/$(database)/documents/projects/$(incoming().projectId)).data.assignedEmail == request.auth.token.email
+        );
+      allow update: if false;
+      allow delete: if isValidId(mediaId) && isAdmin();
+    }
+
+    match /updateRequests/{reqId} {
+      allow get: if isValidId(reqId) && isSignedIn() && (
+        isAdmin() || existing().requestedByUid == request.auth.uid
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() || resource.data.requestedByUid == request.auth.uid
+      );
+      allow create: if isValidId(reqId) && isSignedIn() && isValidUpdateRequest(incoming()) &&
+        incoming().requestedByUid == request.auth.uid &&
+        incoming().requestedByEmail == request.auth.token.email &&
+        incoming().status == 'Pending' &&
+        incoming().adminRemark == '' &&
+        incoming().reviewedBy == '' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/projects/$(incoming().projectId));
+      allow update: if isValidId(reqId) && isAdmin() && isValidUpdateRequest(incoming()) &&
+        existing().status == 'Pending' &&
+        incoming().requestedByUid == existing().requestedByUid &&
+        incoming().projectId == existing().projectId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (incoming().status in ['Approved', 'Rejected']) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminRemark', 'reviewedBy', 'updatedAt']);
+      allow delete: if isValidId(reqId) && isAdmin();
+    }
+
+    match /schemes/{schemeId} {
+      allow get: if isValidId(schemeId) && isSignedIn() && (isAdmin() || existing().scope == 'public');
+      allow list: if isSignedIn() && (isAdmin() || resource.data.scope == 'public');
+      allow create: if isValidId(schemeId) && isAdmin() && isValidScheme(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if isValidId(schemeId) && isAdmin() && isValidScheme(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(schemeId) && isAdmin();
+    }
+
+    match /addresses/{addrId} {
+      allow get: if isValidId(addrId) && isSignedIn() && (isAdmin() || existing().scope == 'public');
+      allow list: if isSignedIn() && (isAdmin() || resource.data.scope == 'public');
+      allow create: if isValidId(addrId) && isAdmin() && isValidAddress(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if isValidId(addrId) && isAdmin() && isValidAddress(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(addrId) && isAdmin();
+    }
+
+    match /meta/{metaId} {
+      allow get: if isValidId(metaId) && isAdmin();
+      allow list: if false;
+      allow create: if isValidId(metaId) && isAdmin() && isValidMeta(incoming()) &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(metaId) && isAdmin() && isValidMeta(incoming()) &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+  }
+}

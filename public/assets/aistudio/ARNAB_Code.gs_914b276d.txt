@@ -1,0 +1,887 @@
+/**
+ * =========================================================================
+ * ARNAB PROJECT MONITORING PORTAL - BACKEND (Code.gs)
+ * Database: Google Sheet "ARNAB-Proejct Database"
+ * Standards: NIC / Government-grade MIS | Global Date Format: dd-MMM-yyyy
+ * Jurisdiction-Aware Admin & AE/JE Filtering
+ * =========================================================================
+ */
+
+const DB_CONFIG = {
+  SPREADSHEET_NAME: 'ARNAB-Proejct Database',
+  UPLOAD_ROOT_FOLDER: 'Project_Portal_Uploads',
+  TZ: Session.getScriptTimeZone() || 'Asia/Kolkata',
+  SHEETS: {
+    EMPLOYEE: 'EMPLOYEE PROFILE',
+    PROJECT: 'PROJECT DATABASE',
+    TRASH: 'TRASH PROJECT DATABASE',
+    SCHEMES: 'SCHEMES/ HEAD OF ACCOUNTS',
+    ADDRESS: 'ADDRESS',
+    REQUESTS: 'UPDATE REQUESTS',
+    EXPENDITURE: 'EXPENDITURE LOG',
+    ADMIN: 'ADMIN CONFIG'
+  }
+};
+
+// Exact 0-based column index maps matching verbatim sheet schemas
+const COL_EMP = {
+  SL_NO: 0, DISTRICT: 1, BLOCK: 2, TITLE: 3, NAME: 4, DESIGNATION: 5,
+  ALLOTTED_GP: 6, GENDER: 7, EMAIL: 8, MOBILE: 9, USER_ID: 10,
+  PASSWORD: 11, PHOTO: 12, LOGIN_HISTORY: 13
+};
+
+const COL_PROJ = {
+  SL_NO: 0, DISTRICT: 1, BLOCK: 2, GP: 3, CASE_RECORD: 4, NAME: 5,
+  NO_DAMAGED: 6, SANCTIONED: 7, TYPE: 8, ROAD_LEN: 9, NO_BREACHES: 10,
+  BREACH_LEN: 11, TOTAL_LEN: 12, AE_JE_NAME: 13, STATUS: 14, SCHEME: 15,
+  HEAD_OF_ACCOUNT: 16, BEFORE_PHOTO: 17, DURING_PHOTO: 18, AFTER_PHOTO: 19,
+  RA_BILL_PHOTO: 20, ACTION: 21, REMARK: 22, HISTORY: 23
+};
+
+const COL_ADMIN = {
+  USER_ID: 0, PASSWORD: 1, NAME: 2, EMAIL: 3, LAST_LOGIN: 4,
+  DISTRICT: 5, BLOCK: 6
+};
+
+const PROJ_FIELD_NAMES = [
+  'Sl No', 'District', 'Block', 'Name of the Gram Panchayat', 'Case Record Number',
+  'Name of the Project/ Infrastructure', 'No. of Project/ Infrastructure/ Road Damaged',
+  'Funds Sanctioned as per SDRF/ NDRF Norms (Rs. in Lakh)', 'Type of Project /Infrastructure',
+  'Length of Road Damaged (in kms)', 'No. of Breaches', 'Length of Breach (in kms)',
+  'Total Length of Road & Breaches (in kms)', 'Name of of the Assitant Engieer/ Junior Engineer',
+  'Project Status', 'Scheme', 'Head of Account Details',
+  'Upload Before Photo (Work Started)', 'Upload During Photo (Work under process)',
+  'Upload After Photo (Work Completion)',
+  'Upload runnin Account Expenditure Bill Photo', 'Action (View/ Edit)',
+  'Project Remark and Reason', 'Databse History'
+];
+
+// =========================================================================
+// 1. WEB APP ENTRY & INITIAL SETUP
+// =========================================================================
+
+function doGet(e) {
+  return HtmlService.createTemplateFromFile('Index')
+    .evaluate()
+    .setTitle('ARNAB Project Monitoring Portal | Government MIS')
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1.0')
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+}
+
+function getSpreadsheet() {
+  try {
+    const active = SpreadsheetApp.getActiveSpreadsheet();
+    if (active) return active;
+  } catch (err) {}
+  const files = DriveApp.getFilesByName(DB_CONFIG.SPREADSHEET_NAME);
+  if (files.hasNext()) {
+    return SpreadsheetApp.open(files.next());
+  }
+  throw new Error('Spreadsheet "' + DB_CONFIG.SPREADSHEET_NAME + '" not found.');
+}
+
+function formatDate(dateObj, includeTime) {
+  const d = dateObj ? new Date(dateObj) : new Date();
+  if (isNaN(d.getTime())) return String(dateObj || '');
+  return Utilities.formatDate(d, DB_CONFIG.TZ, includeTime ? 'dd-MMM-yyyy hh:mm a' : 'dd-MMM-yyyy');
+}
+
+function parseCurrencyToRupees(val) {
+  if (val === null || val === undefined || val === '') return 0;
+  const num = parseFloat(String(val).replace(/[^0-9.\-]/g, ''));
+  if (isNaN(num)) return 0;
+  return (num > 0 && num <= 1000) ? num * 100000 : num;
+}
+
+function normStr(s) {
+  return String(s || '').trim().toLowerCase();
+}
+
+function setupSheets() {
+  const ss = getSpreadsheet();
+
+  // 1. UPDATE REQUESTS
+  if (!ss.getSheetByName(DB_CONFIG.SHEETS.REQUESTS)) {
+    const s = ss.insertSheet(DB_CONFIG.SHEETS.REQUESTS);
+    s.appendRow([
+      'Token ID', 'Timestamp', 'Sl No', 'Case Record Number', 'Project Name',
+      'Requested By (User ID)', 'Field Name', 'Old Value', 'Proposed New Value',
+      'Reason', 'Status', 'Admin Remark', 'Reviewed On'
+    ]);
+    s.getRange(1, 1, 1, 13).setFontWeight('bold').setBackground('#0B2545').setFontColor('#FFFFFF');
+    s.setFrozenRows(1);
+  }
+
+  // 2. EXPENDITURE LOG
+  if (!ss.getSheetByName(DB_CONFIG.SHEETS.EXPENDITURE)) {
+    const s = ss.insertSheet(DB_CONFIG.SHEETS.EXPENDITURE);
+    s.appendRow([
+      'Log ID', 'Project Sl No', 'Case Record Number', 'Project Name', 'Phase No',
+      'Sanctioned Amount', 'Previous Expenditure', 'Current Expenditure Added',
+      'Cumulative Expenditure', 'Balance Amount', 'Bill Photo URL', 'Uploaded By',
+      'Date & Time Stamp'
+    ]);
+    s.getRange(1, 1, 1, 13).setFontWeight('bold').setBackground('#0B2545').setFontColor('#FFFFFF');
+    s.setFrozenRows(1);
+  }
+
+  // 3. ADMIN CONFIG (Updated with District & Block columns F & G)
+  let adminSheet = ss.getSheetByName(DB_CONFIG.SHEETS.ADMIN);
+  if (!adminSheet) {
+    adminSheet = ss.insertSheet(DB_CONFIG.SHEETS.ADMIN);
+    adminSheet.appendRow(['Admin User ID', 'Password', 'Admin Name', 'Email', 'Last Login', 'District', 'Block']);
+    adminSheet.appendRow(['admin', 'Admin@123', 'Block Development Officer / Admin', 'admin@example.gov.in', '', 'Gajapati', 'Mohana']);
+    adminSheet.getRange(1, 1, 1, 7).setFontWeight('bold').setBackground('#0B2545').setFontColor('#FFFFFF');
+    adminSheet.setFrozenRows(1);
+  } else {
+    // Ensure F1 and G1 headers exist on existing sheet
+    if (!adminSheet.getRange(1, 6).getValue()) {
+      adminSheet.getRange(1, 6).setValue('District').setFontWeight('bold').setBackground('#0B2545').setFontColor('#FFFFFF');
+    }
+    if (!adminSheet.getRange(1, 7).getValue()) {
+      adminSheet.getRange(1, 7).setValue('Block').setFontWeight('bold').setBackground('#0B2545').setFontColor('#FFFFFF');
+    }
+  }
+
+  getOrCreateFolder(DB_CONFIG.UPLOAD_ROOT_FOLDER);
+  return { success: true, message: 'Helper sheets (including District & Block in ADMIN CONFIG) verified successfully.' };
+}
+
+function getOrCreateFolder(folderName, parentFolder) {
+  const parent = parentFolder || DriveApp.getRootFolder();
+  const folders = parent.getFoldersByName(folderName);
+  if (folders.hasNext()) return folders.next();
+  return parent.createFolder(folderName);
+}
+
+// =========================================================================
+// 2. AUTHENTICATION, LOGIN HISTORY & PASSWORD RESET
+// =========================================================================
+
+function authenticateUser(role, userId, password) {
+  try {
+    const ss = getSpreadsheet();
+    const uid = String(userId || '').trim();
+    const pwd = String(password || '').trim();
+    if (!uid || !pwd) return { success: false, message: 'User ID and Password are required.' };
+
+    const nowStamp = formatDate(new Date(), true);
+
+    if (role === 'admin') {
+      const sheet = ss.getSheetByName(DB_CONFIG.SHEETS.ADMIN);
+      if (!sheet) { setupSheets(); return authenticateUser(role, userId, password); }
+      const data = sheet.getDataRange().getValues();
+      for (let i = 1; i < data.length; i++) {
+        if (normStr(data[i][COL_ADMIN.USER_ID]) === normStr(uid) &&
+            String(data[i][COL_ADMIN.PASSWORD]).trim() === pwd) {
+          sheet.getRange(i + 1, COL_ADMIN.LAST_LOGIN + 1).setValue(nowStamp);
+          return {
+            success: true,
+            user: {
+              role: 'admin',
+              userId: String(data[i][COL_ADMIN.USER_ID] || ''),
+              name: String(data[i][COL_ADMIN.NAME] || 'Administrator'),
+              designation: 'Administrator / BDO',
+              email: String(data[i][COL_ADMIN.EMAIL] || ''),
+              district: String(data[i][COL_ADMIN.DISTRICT] || '').trim(),
+              block: String(data[i][COL_ADMIN.BLOCK] || '').trim(),
+              allottedGPs: 'ALL',
+              loginTime: nowStamp,
+              token: Utilities.getUuid()
+            }
+          };
+        }
+      }
+      return { success: false, message: 'Invalid Admin User ID or Password.' };
+    }
+
+    // AE / JE Login
+    const sheet = ss.getSheetByName(DB_CONFIG.SHEETS.EMPLOYEE);
+    if (!sheet) return { success: false, message: 'EMPLOYEE PROFILE sheet not found.' };
+    const data = sheet.getDataRange().getValues();
+    for (let i = 1; i < data.length; i++) {
+      const rowUid = String(data[i][COL_EMP.USER_ID] || '').trim();
+      const rowPwd = String(data[i][COL_EMP.PASSWORD] || '').trim();
+      if (normStr(rowUid) === normStr(uid) && rowPwd === pwd) {
+        const oldHist = String(data[i][COL_EMP.LOGIN_HISTORY] || '').trim();
+        const newHist = (oldHist ? oldHist + '\n' : '') + nowStamp + ' (Login Success)';
+        sheet.getRange(i + 1, COL_EMP.LOGIN_HISTORY + 1).setValue(newHist);
+
+        return {
+          success: true,
+          user: {
+            role: 'engineer',
+            rowIndex: i + 1,
+            slNo: data[i][COL_EMP.SL_NO],
+            district: String(data[i][COL_EMP.DISTRICT] || '').trim(),
+            block: String(data[i][COL_EMP.BLOCK] || '').trim(),
+            title: String(data[i][COL_EMP.TITLE] || ''),
+            name: String(data[i][COL_EMP.NAME] || ''),
+            designation: String(data[i][COL_EMP.DESIGNATION] || 'AE/JE'),
+            allottedGPs: String(data[i][COL_EMP.ALLOTTED_GP] || ''),
+            gender: String(data[i][COL_EMP.GENDER] || ''),
+            email: String(data[i][COL_EMP.EMAIL] || ''),
+            mobile: String(data[i][COL_EMP.MOBILE] || ''),
+            userId: rowUid,
+            photo: String(data[i][COL_EMP.PHOTO] || ''),
+            loginHistory: newHist,
+            loginTime: nowStamp,
+            token: Utilities.getUuid()
+          }
+        };
+      }
+    }
+    return { success: false, message: 'Invalid AE/JE User ID or Password.' };
+  } catch (e) {
+    return { success: false, message: 'Login Error: ' + e.message };
+  }
+}
+
+function resetUserPassword(role, userId, verificationValue, newPassword) {
+  try {
+    const ss = getSpreadsheet();
+    const uid = normStr(userId);
+    const ver = normStr(verificationValue);
+    const np = String(newPassword || '').trim();
+    if (!uid || !ver || !np) return { success: false, message: 'All fields are required.' };
+
+    if (role === 'admin') {
+      const sheet = ss.getSheetByName(DB_CONFIG.SHEETS.ADMIN);
+      const data = sheet.getDataRange().getValues();
+      for (let i = 1; i < data.length; i++) {
+        if (normStr(data[i][COL_ADMIN.USER_ID]) === uid &&
+            normStr(data[i][COL_ADMIN.EMAIL]) === ver) {
+          sheet.getRange(i + 1, COL_ADMIN.PASSWORD + 1).setValue(np);
+          try {
+            MailApp.sendEmail(String(data[i][COL_ADMIN.EMAIL]), 'ARNAB Portal - Admin Password Reset',
+              'Your password was reset on ' + formatDate(new Date(), true) + '.');
+          } catch (mailErr) {}
+          return { success: true, message: 'Admin password reset successfully.' };
+        }
+      }
+      return { success: false, message: 'Admin User ID and Email do not match.' };
+    }
+
+    const sheet = ss.getSheetByName(DB_CONFIG.SHEETS.EMPLOYEE);
+    const data = sheet.getDataRange().getValues();
+    for (let i = 1; i < data.length; i++) {
+      const rowUid = normStr(data[i][COL_EMP.USER_ID]);
+      const rowEmail = normStr(data[i][COL_EMP.EMAIL]);
+      const rowMobile = normStr(data[i][COL_EMP.MOBILE]);
+      if (rowUid === uid && (rowEmail === ver || rowMobile === ver)) {
+        sheet.getRange(i + 1, COL_EMP.PASSWORD + 1).setValue(np);
+        try {
+          if (rowEmail && rowEmail.indexOf('@') > -1) {
+            MailApp.sendEmail(String(data[i][COL_EMP.EMAIL]), 'ARNAB Portal - Password Reset Confirmation',
+              'Dear ' + data[i][COL_EMP.NAME] + ',\nYour password was reset on ' + formatDate(new Date(), true) + '.');
+          }
+        } catch (mailErr) {}
+        return { success: true, message: 'Password reset successfully. You can now log in.' };
+      }
+    }
+    return { success: false, message: 'User ID and Email/Mobile verification failed.' };
+  } catch (e) {
+    return { success: false, message: e.message };
+  }
+}
+
+// =========================================================================
+// 3. BOOTSTRAP DATA LOADER (Role & Jurisdiction-Aware)
+// =========================================================================
+
+function getPortalBootstrapData(userSession) {
+  try {
+    const ss = getSpreadsheet();
+    const isAdmin = userSession && userSession.role === 'admin';
+    const userDist = normStr(userSession && userSession.district);
+    const userBlock = normStr(userSession && userSession.block);
+
+    const matchesJurisdiction = (dist, blk) => {
+      if (userDist && normStr(dist) !== userDist) return false;
+      if (userBlock && normStr(blk) !== userBlock) return false;
+      return true;
+    };
+
+    const userGPs = (!isAdmin && userSession && userSession.allottedGPs)
+      ? userSession.allottedGPs.split(',').map(s => normStr(s)).filter(Boolean)
+      : [];
+    const userName = (!isAdmin && userSession && userSession.name) ? normStr(userSession.name) : '';
+
+    // Read Expenditure Logs
+    const expSheet = ss.getSheetByName(DB_CONFIG.SHEETS.EXPENDITURE);
+    const allExpLogs = [];
+    const expMapBySl = {};
+    if (expSheet && expSheet.getLastRow() > 1) {
+      const eData = expSheet.getDataRange().getValues();
+      for (let i = 1; i < eData.length; i++) {
+        const row = eData[i];
+        const obj = {
+          logId: String(row[0] || ''),
+          slNo: String(row[1] || ''),
+          caseRecord: String(row[2] || ''),
+          projectName: String(row[3] || ''),
+          phaseNo: String(row[4] || ''),
+          sanctioned: Number(row[5] || 0),
+          prevExp: Number(row[6] || 0),
+          currentExp: Number(row[7] || 0),
+          cumExp: Number(row[8] || 0),
+          balance: Number(row[9] || 0),
+          billUrl: String(row[10] || ''),
+          uploadedBy: String(row[11] || ''),
+          timestamp: row[12] ? formatDate(row[12], true) : ''
+        };
+        allExpLogs.push(obj);
+        const key = obj.slNo || obj.caseRecord;
+        if (!expMapBySl[key]) expMapBySl[key] = [];
+        expMapBySl[key].push(obj);
+      }
+    }
+
+    const mapProjRow = (row, rowNum, source) => {
+      const sl = String(row[COL_PROJ.SL_NO] || '');
+      const cr = String(row[COL_PROJ.CASE_RECORD] || '');
+      const key = sl || cr;
+      const pLogs = expMapBySl[key] || [];
+      const totalExp = pLogs.reduce((acc, x) => acc + (Number(x.currentExp) || 0), 0);
+      const sanctionedRs = parseCurrencyToRupees(row[COL_PROJ.SANCTIONED]);
+
+      return {
+        rowNum: rowNum,
+        source: source,
+        slNo: sl,
+        district: String(row[COL_PROJ.DISTRICT] || ''),
+        block: String(row[COL_PROJ.BLOCK] || ''),
+        gp: String(row[COL_PROJ.GP] || ''),
+        caseRecord: cr,
+        name: String(row[COL_PROJ.NAME] || ''),
+        noDamaged: String(row[COL_PROJ.NO_DAMAGED] || ''),
+        sanctionedRaw: String(row[COL_PROJ.SANCTIONED] || ''),
+        sanctionedRs: sanctionedRs,
+        type: String(row[COL_PROJ.TYPE] || ''),
+        roadLen: String(row[COL_PROJ.ROAD_LEN] || ''),
+        noBreaches: String(row[COL_PROJ.NO_BREACHES] || ''),
+        breachLen: String(row[COL_PROJ.BREACH_LEN] || ''),
+        totalLen: String(row[COL_PROJ.TOTAL_LEN] || ''),
+        aeJeName: String(row[COL_PROJ.AE_JE_NAME] || ''),
+        status: String(row[COL_PROJ.STATUS] || 'Not Started'),
+        scheme: String(row[COL_PROJ.SCHEME] || ''),
+        headOfAccount: String(row[COL_PROJ.HEAD_OF_ACCOUNT] || ''),
+        beforePhoto: String(row[COL_PROJ.BEFORE_PHOTO] || ''),
+        duringPhoto: String(row[COL_PROJ.DURING_PHOTO] || ''),
+        afterPhoto: String(row[COL_PROJ.AFTER_PHOTO] || ''),
+        raBillPhoto: String(row[COL_PROJ.RA_BILL_PHOTO] || ''),
+        remark: String(row[COL_PROJ.REMARK] || ''),
+        history: String(row[COL_PROJ.HISTORY] || ''),
+        totalExpRs: totalExp,
+        balanceRs: Math.max(0, sanctionedRs - totalExp),
+        rawOverExp: totalExp > sanctionedRs && sanctionedRs > 0,
+        expLogs: pLogs
+      };
+    };
+
+    // Active Projects (filtered by Admin Jurisdiction OR AE/JE Allotment)
+    const projSheet = ss.getSheetByName(DB_CONFIG.SHEETS.PROJECT);
+    const activeProjects = [];
+    const visibleSlSet = new Set();
+    if (projSheet && projSheet.getLastRow() > 1) {
+      const pData = projSheet.getDataRange().getValues();
+      for (let i = 1; i < pData.length; i++) {
+        if (!pData[i][COL_PROJ.SL_NO] && !pData[i][COL_PROJ.NAME]) continue;
+        const p = mapProjRow(pData[i], i + 1, 'ACTIVE');
+        if (isAdmin) {
+          if (matchesJurisdiction(p.district, p.block)) {
+            activeProjects.push(p);
+            visibleSlSet.add(p.slNo || p.caseRecord);
+          }
+        } else {
+          const gpMatch = userGPs.length > 0 && userGPs.includes(normStr(p.gp));
+          const nameMatch = userName && normStr(p.aeJeName).includes(userName);
+          if (gpMatch || nameMatch) {
+            activeProjects.push(p);
+            visibleSlSet.add(p.slNo || p.caseRecord);
+          }
+        }
+      }
+    }
+
+    const expLogs = allExpLogs.filter(l => visibleSlSet.has(l.slNo || l.caseRecord));
+
+    // Trash Projects (Admin only, filtered by jurisdiction)
+    const trashProjects = [];
+    if (isAdmin) {
+      const trashSheet = ss.getSheetByName(DB_CONFIG.SHEETS.TRASH);
+      if (trashSheet && trashSheet.getLastRow() > 1) {
+        const tData = trashSheet.getDataRange().getValues();
+        for (let i = 1; i < tData.length; i++) {
+          if (!tData[i][COL_PROJ.SL_NO] && !tData[i][COL_PROJ.NAME]) continue;
+          const p = mapProjRow(tData[i], i + 1, 'TRASH');
+          if (matchesJurisdiction(p.district, p.block)) {
+            trashProjects.push(p);
+          }
+        }
+      }
+    }
+
+    // Schemes
+    const schSheet = ss.getSheetByName(DB_CONFIG.SHEETS.SCHEMES);
+    const schemes = [];
+    if (schSheet && schSheet.getLastRow() > 1) {
+      const sData = schSheet.getDataRange().getValues();
+      for (let i = 1; i < sData.length; i++) {
+        if (!sData[i][1]) continue;
+        schemes.push({
+          slNo: String(sData[i][0] || ''),
+          name: String(sData[i][1] || ''),
+          accountNo: String(sData[i][2] || ''),
+          bank: String(sData[i][3] || ''),
+          ifsc: String(sData[i][4] || '')
+        });
+      }
+    }
+
+    // Addresses (Strictly filtered to Admin/User District & Block!)
+    const addrSheet = ss.getSheetByName(DB_CONFIG.SHEETS.ADDRESS);
+    const addresses = [];
+    if (addrSheet && addrSheet.getLastRow() > 1) {
+      const aData = addrSheet.getDataRange().getValues();
+      for (let i = 1; i < aData.length; i++) {
+        const d = String(aData[i][0] || '').trim();
+        const b = String(aData[i][1] || '').trim();
+        const gp = String(aData[i][2] || '').trim();
+        const v = String(aData[i][3] || '').trim();
+        if (!d && !gp) continue;
+        if (matchesJurisdiction(d, b)) {
+          addresses.push({ district: d, block: b, gp: gp, village: v });
+        }
+      }
+    }
+
+    // Employees (Filtered by Admin District & Block when set)
+    const empSheet = ss.getSheetByName(DB_CONFIG.SHEETS.EMPLOYEE);
+    const employees = [];
+    if (empSheet && empSheet.getLastRow() > 1) {
+      const emData = empSheet.getDataRange().getValues();
+      for (let i = 1; i < emData.length; i++) {
+        if (!emData[i][COL_EMP.NAME]) continue;
+        const empDist = String(emData[i][COL_EMP.DISTRICT] || '').trim();
+        const empBlk = String(emData[i][COL_EMP.BLOCK] || '').trim();
+        if (isAdmin && (userDist || userBlock) && (empDist || empBlk) && !matchesJurisdiction(empDist, empBlk)) {
+          continue;
+        }
+        employees.push({
+          rowIndex: i + 1,
+          slNo: String(emData[i][COL_EMP.SL_NO] || ''),
+          district: empDist,
+          block: empBlk,
+          title: String(emData[i][COL_EMP.TITLE] || ''),
+          name: String(emData[i][COL_EMP.NAME] || ''),
+          designation: String(emData[i][COL_EMP.DESIGNATION] || ''),
+          allottedGPs: String(emData[i][COL_EMP.ALLOTTED_GP] || ''),
+          gender: String(emData[i][COL_EMP.GENDER] || ''),
+          email: String(emData[i][COL_EMP.EMAIL] || ''),
+          mobile: String(emData[i][COL_EMP.MOBILE] || ''),
+          userId: String(emData[i][COL_EMP.USER_ID] || ''),
+          photo: String(emData[i][COL_EMP.PHOTO] || ''),
+          loginHistory: String(emData[i][COL_EMP.LOGIN_HISTORY] || '')
+        });
+      }
+    }
+
+    // Update Requests
+    const reqSheet = ss.getSheetByName(DB_CONFIG.SHEETS.REQUESTS);
+    const updateRequests = [];
+    if (reqSheet && reqSheet.getLastRow() > 1) {
+      const rData = reqSheet.getDataRange().getValues();
+      for (let i = 1; i < rData.length; i++) {
+        const req = {
+          rowIndex: i + 1,
+          tokenId: String(rData[i][0] || ''),
+          timestamp: rData[i][1] ? formatDate(rData[i][1], true) : '',
+          slNo: String(rData[i][2] || ''),
+          caseRecord: String(rData[i][3] || ''),
+          projectName: String(rData[i][4] || ''),
+          requestedBy: String(rData[i][5] || ''),
+          fieldName: String(rData[i][6] || ''),
+          oldValue: String(rData[i][7] || ''),
+          newValue: String(rData[i][8] || ''),
+          reason: String(rData[i][9] || ''),
+          status: String(rData[i][10] || 'Pending'),
+          adminRemark: String(rData[i][11] || ''),
+          reviewedOn: rData[i][12] ? formatDate(rData[i][12], true) : ''
+        };
+        if (isAdmin) {
+          if (visibleSlSet.size === 0 || visibleSlSet.has(req.slNo || req.caseRecord) || (!userDist && !userBlock)) {
+            updateRequests.push(req);
+          }
+        } else if (normStr(req.requestedBy) === normStr(userSession.userId)) {
+          updateRequests.push(req);
+        }
+      }
+    }
+
+    return {
+      success: true,
+      projects: activeProjects,
+      trashProjects: trashProjects,
+      schemes: schemes,
+      addresses: addresses,
+      employees: employees,
+      updateRequests: updateRequests.reverse(),
+      expLogs: expLogs,
+      serverDate: formatDate(new Date(), true)
+    };
+  } catch (e) {
+    return { success: false, message: 'Data load error: ' + e.message };
+  }
+}
+
+// =========================================================================
+// 4. IMAGE UPLOAD TO GOOGLE DRIVE (≤ 2 MB Pre-Compressed Base64)
+// =========================================================================
+
+function uploadPhotoToDrive(base64Data, fileName, mimeType, caseFolder) {
+  try {
+    const root = getOrCreateFolder(DB_CONFIG.UPLOAD_ROOT_FOLDER);
+    const sub = getOrCreateFolder(String(caseFolder || 'General').replace(/[^a-zA-Z0-9_\-]/g, '_'), root);
+    const cleanB64 = base64Data.indexOf(',') > -1 ? base64Data.split(',')[1] : base64Data;
+    const blob = Utilities.newBlob(Utilities.base64Decode(cleanB64), mimeType || 'image/jpeg', fileName);
+    const file = sub.createFile(blob);
+    file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+    const id = file.getId();
+    return {
+      success: true,
+      url: 'https://drive.google.com/thumbnail?id=' + id + '&sz=w1200',
+      viewUrl: file.getUrl()
+    };
+  } catch (e) {
+    return { success: false, message: 'Drive upload failed: ' + e.message };
+  }
+}
+
+function uploadProgressPhoto(slNo, caseRecord, slot, base64Data, fileName, userSession) {
+  try {
+    const ss = getSpreadsheet();
+    const sheet = ss.getSheetByName(DB_CONFIG.SHEETS.PROJECT);
+    const data = sheet.getDataRange().getValues();
+    let targetRow = -1;
+    for (let i = 1; i < data.length; i++) {
+      if (String(data[i][COL_PROJ.SL_NO]) === String(slNo)) { targetRow = i + 1; break; }
+    }
+    if (targetRow === -1) return { success: false, message: 'Project not found.' };
+
+    const colMap = { before: COL_PROJ.BEFORE_PHOTO, during: COL_PROJ.DURING_PHOTO, after: COL_PROJ.AFTER_PHOTO };
+    const targetCol = colMap[slot];
+    if (targetCol === undefined) return { success: false, message: 'Invalid photo slot.' };
+
+    const up = uploadPhotoToDrive(base64Data, slot.toUpperCase() + '_' + fileName, 'image/jpeg', caseRecord || slNo);
+    if (!up.success) return up;
+
+    const storedVal = up.url + ' | Uploaded: ' + formatDate(new Date(), false);
+    sheet.getRange(targetRow, targetCol + 1).setValue(storedVal);
+
+    appendProjectHistory(sheet, targetRow, slot.toUpperCase() + ' Photo uploaded by ' + userSession.name + ' (' + userSession.userId + ')');
+    return { success: true, url: storedVal, message: slot.toUpperCase() + ' photo uploaded successfully.' };
+  } catch (e) {
+    return { success: false, message: e.message };
+  }
+}
+
+// =========================================================================
+// 5. RUNNING ACCOUNT (RA) EXPENDITURE LOGGING
+// =========================================================================
+
+function addRAExpenditure(payload, userSession) {
+  try {
+    const ss = getSpreadsheet();
+    const projSheet = ss.getSheetByName(DB_CONFIG.SHEETS.PROJECT);
+    const expSheet = ss.getSheetByName(DB_CONFIG.SHEETS.EXPENDITURE);
+    const pData = projSheet.getDataRange().getValues();
+    let targetRow = -1;
+    for (let i = 1; i < pData.length; i++) {
+      if (String(pData[i][COL_PROJ.SL_NO]) === String(payload.slNo)) { targetRow = i + 1; break; }
+    }
+    if (targetRow === -1) return { success: false, message: 'Project not found.' };
+
+    const billUp = uploadPhotoToDrive(payload.base64Data, 'RA_BILL_' + payload.fileName, 'image/jpeg', payload.caseRecord || payload.slNo);
+    if (!billUp.success) return billUp;
+
+    const eData = expSheet.getDataRange().getValues();
+    let phaseCount = 0;
+    let prevExp = 0;
+    for (let i = 1; i < eData.length; i++) {
+      if (String(eData[i][1]) === String(payload.slNo)) {
+        phaseCount++;
+        prevExp += Number(eData[i][7] || 0);
+      }
+    }
+
+    const phaseNo = 'Phase ' + (phaseCount + 1);
+    const sanctionedRs = parseCurrencyToRupees(pData[targetRow - 1][COL_PROJ.SANCTIONED]);
+    const currExp = Number(payload.currentAmount || 0);
+    const cumExp = prevExp + currExp;
+    const balance = sanctionedRs - cumExp;
+    const nowStamp = formatDate(new Date(), true);
+    const logId = 'EXP-' + Utilities.formatDate(new Date(), DB_CONFIG.TZ, 'yyyyMMdd-HHmmss');
+
+    expSheet.appendRow([
+      logId, payload.slNo, payload.caseRecord, payload.projectName, phaseNo,
+      sanctionedRs, prevExp, currExp, cumExp, balance, billUp.url,
+      userSession.name + ' (' + userSession.userId + ')', nowStamp
+    ]);
+
+    const oldColU = String(pData[targetRow - 1][COL_PROJ.RA_BILL_PHOTO] || '').trim();
+    const newEntry = phaseNo + ': Rs.' + currExp.toLocaleString('en-IN') + ' | ' + formatDate(new Date(), false) + ' | ' + billUp.url;
+    projSheet.getRange(targetRow, COL_PROJ.RA_BILL_PHOTO + 1).setValue((oldColU ? oldColU + '\n' : '') + newEntry);
+
+    appendProjectHistory(projSheet, targetRow, phaseNo + ' RA Expenditure (Rs.' + currExp.toLocaleString('en-IN') + ') added by ' + userSession.name);
+    return { success: true, message: phaseNo + ' RA Expenditure logged successfully.', cumExp: cumExp, balance: balance };
+  } catch (e) {
+    return { success: false, message: e.message };
+  }
+}
+
+// =========================================================================
+// 6. PROJECT CRUD (Admin Direct Edit, Soft Delete, Restore)
+// =========================================================================
+
+function appendProjectHistory(sheet, rowNum, actionText) {
+  const cell = sheet.getRange(rowNum, COL_PROJ.HISTORY + 1);
+  const existing = String(cell.getValue() || '').trim();
+  const entry = formatDate(new Date(), true) + ' — ' + actionText;
+  cell.setValue((existing ? existing + '\n' : '') + entry);
+}
+
+function updateProjectDirect(payload, userSession) {
+  if (userSession.role !== 'admin') return { success: false, message: 'Unauthorized: Admin access required.' };
+  try {
+    const ss = getSpreadsheet();
+    const sheet = ss.getSheetByName(DB_CONFIG.SHEETS.PROJECT);
+    const data = sheet.getDataRange().getValues();
+    let targetRow = -1;
+    for (let i = 1; i < data.length; i++) {
+      if (String(data[i][COL_PROJ.SL_NO]) === String(payload.slNo)) { targetRow = i + 1; break; }
+    }
+    if (targetRow === -1) return { success: false, message: 'Project not found.' };
+
+    const map = {
+      district: COL_PROJ.DISTRICT, block: COL_PROJ.BLOCK, gp: COL_PROJ.GP,
+      caseRecord: COL_PROJ.CASE_RECORD, name: COL_PROJ.NAME, noDamaged: COL_PROJ.NO_DAMAGED,
+      sanctionedRaw: COL_PROJ.SANCTIONED, type: COL_PROJ.TYPE, roadLen: COL_PROJ.ROAD_LEN,
+      noBreaches: COL_PROJ.NO_BREACHES, breachLen: COL_PROJ.BREACH_LEN, totalLen: COL_PROJ.TOTAL_LEN,
+      aeJeName: COL_PROJ.AE_JE_NAME, status: COL_PROJ.STATUS, scheme: COL_PROJ.SCHEME,
+      headOfAccount: COL_PROJ.HEAD_OF_ACCOUNT, remark: COL_PROJ.REMARK
+    };
+
+    const changes = [];
+    Object.keys(map).forEach(k => {
+      if (payload[k] !== undefined) {
+        const colIdx = map[k];
+        const oldVal = String(data[targetRow - 1][colIdx] || '');
+        const newVal = String(payload[k] || '');
+        if (oldVal !== newVal) {
+          sheet.getRange(targetRow, colIdx + 1).setValue(newVal);
+          changes.push(PROJ_FIELD_NAMES[colIdx]);
+        }
+      }
+    });
+
+    if (changes.length > 0) {
+      appendProjectHistory(sheet, targetRow, 'Admin edited [' + changes.join(', ') + '] (' + userSession.name + ')');
+    }
+    return { success: true, message: 'Project updated successfully (' + changes.length + ' field(s) changed).' };
+  } catch (e) {
+    return { success: false, message: e.message };
+  }
+}
+
+function softDeleteProject(slNo, reason, userSession) {
+  if (userSession.role !== 'admin') return { success: false, message: 'Unauthorized.' };
+  try {
+    const ss = getSpreadsheet();
+    const projSheet = ss.getSheetByName(DB_CONFIG.SHEETS.PROJECT);
+    const trashSheet = ss.getSheetByName(DB_CONFIG.SHEETS.TRASH);
+    const data = projSheet.getDataRange().getValues();
+    let targetRow = -1;
+    for (let i = 1; i < data.length; i++) {
+      if (String(data[i][COL_PROJ.SL_NO]) === String(slNo)) { targetRow = i + 1; break; }
+    }
+    if (targetRow === -1) return { success: false, message: 'Project not found.' };
+
+    const rowCopy = data[targetRow - 1].slice();
+    const stamp = formatDate(new Date(), true);
+    rowCopy[COL_PROJ.REMARK] = (rowCopy[COL_PROJ.REMARK] ? rowCopy[COL_PROJ.REMARK] + ' | ' : '') + 'DELETED: ' + (reason || 'Admin Soft Delete');
+    rowCopy[COL_PROJ.HISTORY] = (rowCopy[COL_PROJ.HISTORY] ? rowCopy[COL_PROJ.HISTORY] + '\n' : '') + stamp + ' — Moved to TRASH by ' + userSession.name + '. Reason: ' + reason;
+
+    trashSheet.appendRow(rowCopy);
+    projSheet.deleteRow(targetRow);
+    return { success: true, message: 'Project moved to Trash successfully.' };
+  } catch (e) {
+    return { success: false, message: e.message };
+  }
+}
+
+function restoreTrashProject(slNo, userSession) {
+  if (userSession.role !== 'admin') return { success: false, message: 'Unauthorized.' };
+  try {
+    const ss = getSpreadsheet();
+    const projSheet = ss.getSheetByName(DB_CONFIG.SHEETS.PROJECT);
+    const trashSheet = ss.getSheetByName(DB_CONFIG.SHEETS.TRASH);
+    const data = trashSheet.getDataRange().getValues();
+    let targetRow = -1;
+    for (let i = 1; i < data.length; i++) {
+      if (String(data[i][COL_PROJ.SL_NO]) === String(slNo)) { targetRow = i + 1; break; }
+    }
+    if (targetRow === -1) return { success: false, message: 'Trash record not found.' };
+
+    const rowCopy = data[targetRow - 1].slice();
+    const stamp = formatDate(new Date(), true);
+    rowCopy[COL_PROJ.HISTORY] = (rowCopy[COL_PROJ.HISTORY] ? rowCopy[COL_PROJ.HISTORY] + '\n' : '') + stamp + ' — RESTORED from Trash by ' + userSession.name;
+    projSheet.appendRow(rowCopy);
+    trashSheet.deleteRow(targetRow);
+    return { success: true, message: 'Project restored to Active Database.' };
+  } catch (e) {
+    return { success: false, message: e.message };
+  }
+}
+
+// =========================================================================
+// 7. UPDATE REQUEST TOKENS (AE/JE Propose -> Admin Approve/Reject)
+// =========================================================================
+
+function submitUpdateRequest(payload, userSession) {
+  try {
+    const ss = getSpreadsheet();
+    const reqSheet = ss.getSheetByName(DB_CONFIG.SHEETS.REQUESTS);
+    const yr = Utilities.formatDate(new Date(), DB_CONFIG.TZ, 'yyyy');
+    const seq = String(reqSheet.getLastRow()).padStart(4, '0');
+    const tokenId = 'REQ-' + yr + '-' + seq;
+    const nowStamp = formatDate(new Date(), true);
+
+    reqSheet.appendRow([
+      tokenId, nowStamp, payload.slNo, payload.caseRecord, payload.projectName,
+      userSession.userId, payload.fieldName, payload.oldValue, payload.newValue,
+      payload.reason, 'Pending', '', ''
+    ]);
+    return { success: true, tokenId: tokenId, message: 'Update Request submitted with Token: ' + tokenId };
+  } catch (e) {
+    return { success: false, message: e.message };
+  }
+}
+
+function reviewUpdateRequest(rowIndex, decision, adminRemark, userSession) {
+  if (userSession.role !== 'admin') return { success: false, message: 'Unauthorized.' };
+  try {
+    const ss = getSpreadsheet();
+    const reqSheet = ss.getSheetByName(DB_CONFIG.SHEETS.REQUESTS);
+    const r = reqSheet.getRange(rowIndex, 1, 1, 13).getValues()[0];
+    const nowStamp = formatDate(new Date(), true);
+
+    reqSheet.getRange(rowIndex, 11).setValue(decision);
+    reqSheet.getRange(rowIndex, 12).setValue(adminRemark || '');
+    reqSheet.getRange(rowIndex, 13).setValue(nowStamp);
+
+    if (decision === 'Approved') {
+      const projSheet = ss.getSheetByName(DB_CONFIG.SHEETS.PROJECT);
+      const pData = projSheet.getDataRange().getValues();
+      const targetSl = String(r[2]);
+      const fieldName = String(r[6]);
+      const colIdx = PROJ_FIELD_NAMES.indexOf(fieldName);
+      if (colIdx > -1) {
+        for (let i = 1; i < pData.length; i++) {
+          if (String(pData[i][COL_PROJ.SL_NO]) === targetSl) {
+            projSheet.getRange(i + 1, colIdx + 1).setValue(r[8]);
+            appendProjectHistory(projSheet, i + 1, 'Update Request ' + r[0] + ' APPROVED by ' + userSession.name + ': ' + fieldName + ' -> "' + r[8] + '"');
+            break;
+          }
+        }
+      }
+    }
+    return { success: true, message: 'Token ' + r[0] + ' marked as ' + decision + '.' };
+  } catch (e) {
+    return { success: false, message: e.message };
+  }
+}
+
+// =========================================================================
+// 8. ADMIN: GP ALLOTMENT & EMPLOYEE PROFILE CRUD
+// =========================================================================
+
+function updateGPAllotment(gpName, newEmpRowIndex, cascadeProjects, userSession) {
+  if (userSession.role !== 'admin') return { success: false, message: 'Unauthorized.' };
+  try {
+    const ss = getSpreadsheet();
+    const empSheet = ss.getSheetByName(DB_CONFIG.SHEETS.EMPLOYEE);
+    const eData = empSheet.getDataRange().getValues();
+    let newEmpName = '';
+
+    for (let i = 1; i < eData.length; i++) {
+      let gps = String(eData[i][COL_EMP.ALLOTTED_GP] || '')
+        .split(',').map(s => s.trim()).filter(Boolean);
+      const hadIt = gps.some(g => normStr(g) === normStr(gpName));
+      if (hadIt) {
+        gps = gps.filter(g => normStr(g) !== normStr(gpName));
+        empSheet.getRange(i + 1, COL_EMP.ALLOTTED_GP + 1).setValue(gps.join(', '));
+      }
+      if ((i + 1) === Number(newEmpRowIndex)) {
+        newEmpName = String(eData[i][COL_EMP.NAME] || '');
+        if (!gps.some(g => normStr(g) === normStr(gpName))) gps.push(gpName);
+        empSheet.getRange(i + 1, COL_EMP.ALLOTTED_GP + 1).setValue(gps.join(', '));
+      }
+    }
+
+    if (cascadeProjects && newEmpName) {
+      const projSheet = ss.getSheetByName(DB_CONFIG.SHEETS.PROJECT);
+      const pData = projSheet.getDataRange().getValues();
+      const userDist = normStr(userSession.district);
+      const userBlock = normStr(userSession.block);
+      for (let i = 1; i < pData.length; i++) {
+        const matchGP = normStr(pData[i][COL_PROJ.GP]) === normStr(gpName);
+        const matchDist = !userDist || normStr(pData[i][COL_PROJ.DISTRICT]) === userDist;
+        const matchBlk = !userBlock || normStr(pData[i][COL_PROJ.BLOCK]) === userBlock;
+        if (matchGP && matchDist && matchBlk) {
+          projSheet.getRange(i + 1, COL_PROJ.AE_JE_NAME + 1).setValue(newEmpName);
+          appendProjectHistory(projSheet, i + 1, 'GP Re-allotted to ' + newEmpName + ' by ' + userSession.name);
+        }
+      }
+    }
+    return { success: true, message: 'GP "' + gpName + '" allotted to ' + newEmpName + '.' };
+  } catch (e) {
+    return { success: false, message: e.message };
+  }
+}
+
+function saveEmployeeProfile(emp, userSession) {
+  if (userSession.role !== 'admin') return { success: false, message: 'Unauthorized.' };
+  try {
+    const ss = getSpreadsheet();
+    const sheet = ss.getSheetByName(DB_CONFIG.SHEETS.EMPLOYEE);
+    const dist = emp.district || userSession.district || '';
+    const blk = emp.block || userSession.block || '';
+    if (emp.rowIndex && Number(emp.rowIndex) > 1) {
+      const r = Number(emp.rowIndex);
+      sheet.getRange(r, COL_EMP.DISTRICT + 1).setValue(dist);
+      sheet.getRange(r, COL_EMP.BLOCK + 1).setValue(blk);
+      sheet.getRange(r, COL_EMP.TITLE + 1).setValue(emp.title || '');
+      sheet.getRange(r, COL_EMP.NAME + 1).setValue(emp.name || '');
+      sheet.getRange(r, COL_EMP.DESIGNATION + 1).setValue(emp.designation || '');
+      sheet.getRange(r, COL_EMP.ALLOTTED_GP + 1).setValue(emp.allottedGPs || '');
+      sheet.getRange(r, COL_EMP.GENDER + 1).setValue(emp.gender || '');
+      sheet.getRange(r, COL_EMP.EMAIL + 1).setValue(emp.email || '');
+      sheet.getRange(r, COL_EMP.MOBILE + 1).setValue(emp.mobile || '');
+      sheet.getRange(r, COL_EMP.USER_ID + 1).setValue(emp.userId || '');
+      if (emp.password) sheet.getRange(r, COL_EMP.PASSWORD + 1).setValue(emp.password);
+      return { success: true, message: 'Engineer profile updated.' };
+    } else {
+      const newSl = sheet.getLastRow();
+      sheet.appendRow([
+        newSl, dist, blk, emp.title || 'Sri',
+        emp.name || '', emp.designation || 'Junior Engineer', emp.allottedGPs || '',
+        emp.gender || '', emp.email || '', emp.mobile || '',
+        emp.userId || '', emp.password || 'Pass@123', '', ''
+      ]);
+      return { success: true, message: 'New Engineer added successfully.' };
+    }
+  } catch (e) {
+    return { success: false, message: e.message };
+  }
+}
